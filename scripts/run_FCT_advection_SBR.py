@@ -1,10 +1,12 @@
-from dolfin import *
+import dolfin as df 
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.sparse.linalg import spsolve
-import os
+from pathlib import Path
 
-from helpers import *
+from shared.assembly import assemble_sparse_lil, assemble_sparse
+from shared.fenics_utils import reorder_vector_from_dof, reorder_vector_to_dof
+from fct.algorithm import row_lump, fct_solve, find_node_neighbours
 
 # ----------------------------------------------------------------------------
 # Script to solve the advection equation with solid body rotation
@@ -19,11 +21,12 @@ from helpers import *
 #                                  div (w) = 0        in Ωx[0,T]
 #                                 w \dot n = 0        on ∂Ωx[0,T]
 # Choose w = omega*(-x2, x1) for rotation 
-# ???? used to generate target state for advection solid body PDECO, c=2
 # ----------------------------------------------------------------------------
 
-out_dir = "FCT_rotating_cylinder"
-os.makedirs(out_dir, exist_ok=True)
+# Set the working directory to be ../PDECO/scripts/ (cd here first)
+script_dir = Path.cwd()
+out_dir = script_dir.parent / "outputs" / "example1_cylinder_rotation"
+out_dir.mkdir(parents=True, exist_ok=True)
 
 # Set domain parameters
 a1 = -1
@@ -43,21 +46,21 @@ Du = 0              # Diffusion coefficient, zero for pure advection
 om = 2*np.pi / num_steps
 
 # Assuming a square grid throughout
-mesh = RectangleMesh(Point(a1, a1), Point(a2, a2), intervals_line, intervals_line)
-V = FunctionSpace(mesh, 'CG', 1)
+mesh = df.RectangleMesh(df.Point(a1, a1), df.Point(a2, a2), intervals_line, intervals_line)
+V = df.FunctionSpace(mesh, 'CG', 1)
 nodes = V.dim()    
 sqnodes = round(np.sqrt(nodes))
-u = TrialFunction(V)
-v = TestFunction(V)
+u = df.TrialFunction(V)
+v = df.TestFunction(V)
 
 X = np.arange(a1, a2 + deltax, deltax)
 Y = np.arange(a1, a2 + deltax, deltax)
 X, Y = np.meshgrid(X,Y)
 
-vertextodof = vertex_to_dof_map(V)
+vertextodof = df.vertex_to_dof_map(V)
 
 # mesh.init(0, 1)
-# dof_neighbors = find_node_neighbours(mesh, nodes, vertextodof)
+dof_neighbors = find_node_neighbours(mesh, nodes, vertextodof)
 
 ########### Functions that define the equation example ########################
 
@@ -80,7 +83,7 @@ def u_init(X, Y, slit_width):
     return out
 
 def velocity(X, Y):
-    vec_field_expr = Expression(('-x[1]','x[0]'), degree=4)
+    vec_field_expr = df.Expression(('-x[1]','x[0]'), degree=4)
     return 1/om*vec_field_expr
 
 vec_field = velocity(X,Y)
@@ -88,17 +91,17 @@ vec_field = velocity(X,Y)
 ################# Assemble matrices/vectors for the solver ####################
 
 # Stiffness matrix
-K = assemble_sparse(dot(grad(u), grad(v)) * dx)
+K = assemble_sparse(df.dot(df.grad(u), df.grad(v)) * df.dx)
 
 # Mass matrix
-M = assemble_sparse_lil(u * v * dx)
+M = assemble_sparse_lil(u * v * df.dx)
 # Row-lumped mass matrix
 M_L = row_lump(M,nodes)
 M_diag = M.diagonal()
 M_L_diag = M_L.diagonal()
 
 # Advection matrix
-A = assemble_sparse(dot(vec_field, grad(v))*u * dx)
+A = assemble_sparse(df.dot(vec_field, df.grad(v))*u * df.dx)
 
 ## System matrix for the state equation (stationary)
 A_u = A - Du * K
@@ -131,7 +134,7 @@ for i in range(1, num_steps + 1):    # solve for u_sol(t_{n+1})
     u_sol_n = u_sol[start - nodes : start]
     
     ### Solve without using FCT
-    u_sol[start:end] = spsolve(M - dt*A_u, M @ u_sol_n)
+    # u_sol[start:end] = spsolve(M - dt*A_u, M @ u_sol_n)
     
     ### Low-order solution
     # D = artificial_diffusion_mat(A_u)
@@ -141,8 +144,8 @@ for i in range(1, num_steps + 1):    # solve for u_sol(t_{n+1})
     
     ### Solve using FCT
     
-    # u_sol[start:end] = FCT_alg(A_u, u_rhs, u_sol_n, dt, nodes, M, M_L, dof_neighbors)
-    # filename_start = 'solid_body_rotation_drift_wideslit/solidbody_t'
+    u_sol[start:end] = fct_solve(A_u, u_rhs, u_sol_n, dt, nodes, M, M_L, dof_neighbors)
+    filename_start = 'solid_body_rotation_drift_wideslit/solidbody_t'
 
     # u_sol[start : end].tofile(filename_start + '{t:.3f}_u.csv', sep = ',')
     

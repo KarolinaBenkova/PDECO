@@ -4,7 +4,7 @@ from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import spsolve
 
 from shared.assembly import assemble_sparse_lil, assemble_sparse
-from fct.algorithm import row_lump, fct_alg_ref
+from fct.algorithm import row_lump, fct_solve
 from shared.fenics_utils import vec_to_function
 from advective_schnakenberg.params import get_parameters
 
@@ -84,7 +84,7 @@ def solve_schnak_system(control, var1, var2, V, nodes, num_steps, dt, dof_neighb
         rhs_var1 = np.asarray(df.assemble((
             gamma/rescaling*control_fun + gamma*(var1_n_fun**2 * var2_n_fun))* v * df.dx))
 
-        var1[start : end] = fct_alg_ref(Mat_var1, rhs_var1, var1_n, dt, nodes, M, 
+        var1[start : end] = fct_solve(Mat_var1, rhs_var1, var1_n, dt, nodes, M, 
                                     M_lumped, dof_neighbors, non_flux_mat=gamma*M)
 
         var1_np1_fun = vec_to_function(var1[start : end], V)
@@ -193,6 +193,6 @@ def solve_adjoint_schnak_system(uk, vk, uhat_T, vhat_T, pk, qk, T, V, nodes, num
         rhs_p = np.asarray(df.assemble(-2 * gamma * u_n_fun * v_n_fun * q_n_fun * w * df.dx))
         Mat_rhs = lil_matrix(A.shape)
         Mat_rhs[:,:] = gamma*M[:,:] - 2*gamma*M_uv[:,:]
-        pk[start:end] = fct_alg_ref(Mat_p, rhs_p, p_np1, dt, nodes, M, M_lumped, 
+        pk[start:end] = fct_solve(Mat_p, rhs_p, p_np1, dt, nodes, M, M_lumped, 
                                 dof_neighbors, non_flux_mat=Mat_rhs)
     return pk, qk

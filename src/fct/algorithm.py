@@ -1,8 +1,8 @@
 import dolfin as df
 import numpy as np
 from scipy.sparse import lil_matrix, csr_matrix
-from scipy.sparse.linalg import spsolve, triu, tril, spdiags
-
+from scipy.sparse.linalg import spsolve
+from scipy.sparse import triu, tril
 from shared.iterative_solvers import chebyshev_semi_iter
 
 def sparse_nonzero(H):
@@ -150,7 +150,7 @@ def row_lump(mat, nodes):
 
 
 
-def FCT_alg_ref(A, rhs, u_n, dt, nodes, M, M_lumped, dof_neighbors, non_flux_mat=None,
+def fct_solve(A, rhs, u_n, dt, nodes, M, M_lumped, dof_neighbors, non_flux_mat=None,
                 vertex_to_dof=None):
     """
     Applies the Flux Corrected Transport (FCT) algorithm with linearized fluxes

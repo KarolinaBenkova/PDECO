@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from scipy.sparse import lil_matrix
 
 from shared.assembly import assemble_sparse_lil
-from fct.algorithm import row_lump, fct_alg_ref
+from fct.algorithm import row_lump, fct_solve
 from shared.fenics_utils import vec_to_function
 from fenics_utils import reorder_vector_from_dof
 from nonlinear.parameters import get_parameters
@@ -87,7 +87,7 @@ def solve_nonlinear_equation(control, var1, var2, V, nodes, num_steps, dt, dof_n
         Mat_rhs = lil_matrix(A.shape)
         Mat_rhs[:,:] = -M[:,:] + 1/3*M_u2[:,:]
         var1_rhs = np.asarray(df.assemble(control_fun * v *df.dx))
-        var1[start:end] = fct_alg_ref(-Mat_var1, var1_rhs, var1_n, dt, nodes, M, M_lumped, 
+        var1[start:end] = fct_solve(-Mat_var1, var1_rhs, var1_n, dt, nodes, M, M_lumped, 
                         dof_neighbors, non_flux_mat = Mat_rhs)
         
         if show_plots is True and i % 100 == 0:
@@ -166,7 +166,7 @@ def solve_adjoint_nonlinear_equation(uk, uhat_T, pk, T, V, nodes, num_steps, dt,
         Mat_rhs = lil_matrix(A.shape)
         Mat_rhs[:,:] = M_u2[:,:] - M[:,:] 
         p_rhs = np.zeros(nodes)
-        pk[start:end] = fct_alg_ref(-Mat_p, p_rhs, pk_np1, dt, nodes, M, M_lumped, 
+        pk[start:end] = fct_solve(-Mat_p, p_rhs, pk_np1, dt, nodes, M, M_lumped, 
                                 dof_neighbors, non_flux_mat = Mat_rhs)
     return pk
 
