@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdeco"
+version = "0.1.0"
+description = "Solvers for PDE-constrained optimisation examples"
+readme = "README.md"
+requires-python = ">=3.8,<3.10"
+dependencies = [
+    "numpy>=1.22.3",
+    "scipy>=1.6.3",
+    "matplotlib>=3.4.0",
+    "pyamg>=4.1.0",
+    "Pillow>=9.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ipykernel",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
