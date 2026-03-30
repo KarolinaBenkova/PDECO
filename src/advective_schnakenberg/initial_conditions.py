@@ -1,6 +1,6 @@
 import numpy as np
 from advective_schnakenberg.parameters import get_parameters
-from fenics_utils import reorder_vector_to_dof
+from shared.fenics_utils import reorder_vector_to_dof
 
 def schnak_sys_IC(a1, a2, deltax, nodes, vertex_to_dof):
     """

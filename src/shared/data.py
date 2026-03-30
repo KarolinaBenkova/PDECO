@@ -2,7 +2,7 @@ import os
 import numpy as np
 import pandas as pd
 
-from fenics_utils import reorder_vector_from_dof
+from shared.fenics_utils import reorder_vector_from_dof
 
 
 def import_data_final(file_path, nodes, vertex_to_dof, num_steps=0,

@@ -6,7 +6,7 @@ from scipy.sparse.linalg import spsolve
 from shared.assembly import assemble_sparse_lil, assemble_sparse
 from fct.algorithm import row_lump, fct_solve
 from shared.fenics_utils import vec_to_function
-from advective_schnakenberg.params import get_parameters
+from advective_schnakenberg.parameters import get_parameters
 
 def solve_schnak_system(control, var1, var2, V, nodes, num_steps, dt, dof_neighbors,
                         control_fun=None, rescaling=1):

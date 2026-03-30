@@ -6,10 +6,9 @@ from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import spsolve
 
 from shared.assembly import assemble_sparse_lil, assemble_sparse
-from fct.algorithm import row_lump, fct_alg_ref
-from shared.fenics_utils import vec_to_function
+from fct.algorithm import row_lump, fct_solve
+from shared.fenics_utils import vec_to_function, reorder_vector_to_dof, reorder_vector_from_dof
 from chemotaxis.parameters import get_parameters
-from fenics_utils import reorder_vector_to_dof, reorder_vector_from_dof
 
 def chtxs_sys_IC(a1, a2, deltax, nodes, vertex_to_dof):
     """
@@ -153,7 +152,7 @@ def solve_chtxs_system(control, var1, var2, V, nodes, num_steps, dt, dof_neighbo
         A_var1 = Dm * Ad - chi*Aa
         var1_rhs = np.zeros(nodes)
     
-        var1_np1 = fct_alg_ref(
+        var1_np1 = fct_solve(
             A_var1, var1_rhs, var1_n, dt, nodes, M, M_lumped, dof_neighbors)
         
         if not generation_mode:
@@ -307,7 +306,7 @@ def solve_adjoint_chtxs_system(uk, vk, uhat, vhat, pk, qk, control, T, V,
         if optim == "alltime":
             rhs_p += uhat[start : end] - uk[start : end]
             
-        p_new = fct_alg_ref(Mat_p, rhs_p, p_np1, dt, nodes, M, M_lumped, 
+        p_new = fct_solve(Mat_p, rhs_p, p_np1, dt, nodes, M, M_lumped, 
                                 dof_neighbors, vertex_to_dof=vertex_to_dof)
         ## Option: rescale boundary nodes and smooth corners (also uncomment vector spaces above and code for q below)
         # p_new = rescale_boundary_nodes(p_new, vertex_to_dof, a1=0, a2=1, deltax=deltax)

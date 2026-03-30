@@ -1,5 +1,5 @@
 import numpy as np
-from shared.assembly import reorder_vector_to_dof
+from shared.fenics_utils import reorder_vector_to_dof
 
 def get_initial_conditon(a1, a2, deltax, nodes, vertex_to_dof):
     """

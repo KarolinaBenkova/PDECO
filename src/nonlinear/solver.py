@@ -7,8 +7,7 @@ from scipy.sparse import lil_matrix
 
 from shared.assembly import assemble_sparse_lil
 from fct.algorithm import row_lump, fct_solve
-from shared.fenics_utils import vec_to_function
-from fenics_utils import reorder_vector_from_dof
+from shared.fenics_utils import vec_to_function, reorder_vector_from_dof
 from nonlinear.parameters import get_parameters
 
 def solve_nonlinear_equation(control, var1, var2, V, nodes, num_steps, dt, dof_neighbors,
