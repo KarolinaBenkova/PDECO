@@ -150,21 +150,22 @@ def row_lump(mat, nodes):
 
 
 
-def fct_solve(A, rhs, u_n, dt, nodes, M, M_lumped, dof_neighbors, non_flux_mat=None,
-                vertex_to_dof=None):
+def fct_solve(A_dif, A_adv, rhs, u_n, dt, nodes, M, M_L, dof_neighbors, non_flux_mat=None, 
+              check = False):
     """
     Applies the Flux Corrected Transport (FCT) algorithm with linearized fluxes
     to the equation
-        [ M + dt*(A + non_flux_mat)] u^{n+1} = M u^n + dt*rhs.
+        [ M + dt*(A + non_flux_mat)] u^{n+1} = M u^n + dt*rhs
+    where A = A_dif + A_adv.
     Uses antidiffusive fluxes and a correction factor matrix calculated with 
-    Zalesak algorithm. The artificial diffusion matrix D cancelS the negative
-    off-diagonal elements of the flux matrix "-A" in the "high-order" equation:
+    Zalesak algorithm. The artificial diffusion matrix D cancels the negative
+    off-diagonal elements of the flux matrix A_adv in the "high-order" equation:
         M du/dt = -A u - non_flux_mat u + rhs.
     The "low-order" equation is:
-        M_lumped du/dt = (D-A) u + rhs,
+        M_L du/dt = (D-A) u + rhs,
     from which we obtain the transported and diffused (low-order) solution.
     The flux is the residual between the low- and high-order equations:
-        f = (M_lumped - M) du/dt - D u
+        f = (M_L - M) du/dt - D u
     where the first term simplifies to 
         sum_{i\neq j} M_{ij} ( (du/dt)_j - (du/dt)_i)
     and the second term simplifies to
@@ -178,8 +179,10 @@ def fct_solve(A, rhs, u_n, dt, nodes, M, M_lumped, dof_neighbors, non_flux_mat=N
     
     Parameters
     ----------
-    A : scipy.sparse.spmatrix 
-        The flux matrix (e.g., advection or diffusion).
+    A_dif : scipy.sparse.spmatrix 
+        The diffusion component of the flux matrix.
+    A_adv : scipy.sparse.spmatrix 
+        The advection component of the flux matrix.
     rhs : numpy.ndarray 
         The right-hand side (source) vector (not multiplied by dt).
     u_n : numpy.ndarray
@@ -190,73 +193,74 @@ def fct_solve(A, rhs, u_n, dt, nodes, M, M_lumped, dof_neighbors, non_flux_mat=N
         Number of nodes in the mesh.
     M : scipy.sparse.lil_matrix 
         The mass matrix.
-    M_lumped : scipy.sparse.spmatrix 
+    M_L : scipy.sparse.spmatrix 
         The lumped mass matrix.
     dof_neighbors : list
         List where entry "i" contains DoF indices of neighbors of node "i".
     non_flux_mat : scipy.sparse.spmatrix [optional]
         Matrix terms that do not involve flux, from the RHS. Defaults to None.
-    vertex_to_dof : numpy.ndarray [optional]
-        Mapping from vertex indices to DoF indices.
 
     Returns
     -------
     u_np1 : numpy.ndarray
         The flux-corrected solution vector at the next time step.
     """
-    D = artificial_diffusion_mat(-A)
+    A = A_dif + A_adv
+   
+    D = artificial_diffusion_mat(-A_adv)
     M_diag = M.diagonal()
-    M_lumped_diag = M_lumped.diagonal()
-    Mat_u_Low = csr_matrix(D.shape)
-    
+    M_L_diag = M_L.diagonal()
+        
     ## 1. Calculate low-order solution u^{n+1} using previous time step solution
-    Mat_u_Low = M_lumped + dt * (A - D)
+    Mat_LO = M_L + dt * (A - D)
 
     if non_flux_mat is not None:
-        Mat_u_Low += dt * non_flux_mat
+        Mat_LO += dt * non_flux_mat
 
-    rhs_u_Low = M_lumped @ u_n + dt * rhs
+    R_LO = M_L @ u_n + dt * rhs
     
-    u_Low = spsolve(Mat_u_Low, rhs_u_Low)
+    u_LO = spsolve(Mat_LO, R_LO)
     
     # ---------------- Check the 3 M-matrix properties ----------------------
-    ## 1. all diag. coefs are positive (prints True if correct)
-    # diag_Mat_u_Low = Mat_u_Low.diagonal()
-    # print("1:",np.all(diag_Mat_u_Low > 0))
+    if check:
+        ## 1. all diagonal coefficients are positive
+        diag_LO = Mat_LO.diagonal()
+        print("1. All diagonal coefficients are positive:", np.all(diag_LO > 0))
 
-    ## 2. no positive off-diagonal entries (prints True if correct)
-    # diag_Mat_u_Low = spdiags(diag_Mat_u_Low, diags=0, m=nodes, n=nodes)
-    # Mat_u_Low_nondiag = Mat_u_Low - diag_Mat_u_Low # get a matrix without a diagonal
-    # Mat_u_Low_flat = Mat_u_Low_nondiag.todense().reshape(nodes**2)
-    # print("2:", np.all(Mat_u_Low_flat <= 0))
-        
-    ## 3. diagonally dominant (prints True if correct, False if not along with bounds on dt)
-    Mat_u_Low_rowsums = np.sum(Mat_u_Low.todense(), axis=1)
-    # print("3:", np.all(Mat_u_Low_rowsums > 0))
-    if np.all(Mat_u_Low_rowsums > 0) == False:
-        print("3:", np.all(Mat_u_Low_rowsums > 0))
-        lower_bounds_dt = []
-        upper_bounds_dt = []
-        row_sums_A = [ A[i, :].sum() for i in range(A.shape[0]) ]
-        for i in range(len(row_sums_A)):
-            if row_sums_A[i] < 0:
-                upper_bounds_dt.append(-M_lumped_diag[i] / row_sums_A[i])
-            elif row_sums_A[i] > 0:
-                lower_bounds_dt.append(-M_lumped_diag[i] / row_sums_A[i])
-        print("Upper bound on dt:", min(upper_bounds_dt))
-        print("Lower bound on dt:", max(max(lower_bounds_dt), 0))
+        ## 2. no positive off-diagonal entries
+        diag_mat = spdiags(diag_LO, diags=0, m=nodes, n=nodes)
+        Mat_LO_offdiag = Mat_LO - diag_mat
+        print("2. Off-diagonal coefficients are non-positive:",
+            np.all(Mat_LO_offdiag.todense() <= 0))
+
+        ## 3. diagonal dominance
+        Mat_LO_rowsums = np.asarray(Mat_LO.sum(axis=1)).ravel()
+        diag_dom = np.all(Mat_LO_rowsums > 0)
+        print("3. Diagonal dominance:", diag_dom)
+        if not diag_dom:
+            # bound comes from m_i - tau * sum_j (A_adv)_ij > 0
+            # only rows with positive A_adv row sum produce an upper bound on tau
+            row_sums_Aadv = np.asarray(A_adv.sum(axis=1)).ravel()
+            mask = row_sums_Aadv > 0
+            if mask.any():
+                print("   Upper bound on dt:", (M_L_diag[mask] / row_sums_Aadv[mask]).min())
+            else:
+                print("   No upper bound from condition 3 (all A_adv row sums <= 0)")
     # -----------------------------------------------------------------------
 
     ## 2. Calculate raw antidiffusive flux
     # approximate the derivative du/dt using Chebyshev semi-iterative method
-    rhs_du_dt = np.squeeze(np.asarray(-A @ u_Low + rhs)) # flatten to vector array
+    rhs_du_dt = -A @ u_LO + rhs
+    if non_flux_mat is not None:
+        rhs_du_dt -= non_flux_mat @ u_LO
+    rhs_du_dt = np.squeeze(np.asarray(rhs_du_dt)) # flatten
     du_dt = chebyshev_semi_iter(rhs_du_dt, M, M_diag, 20, 0.5, 2)
         
-    # corrected flux calculation(only use neighbouring nodes):
+    # corrected flux calculation (only use neighbouring nodes):
     F = lil_matrix((nodes, nodes))  # Use lil_matrix for efficient modifications
     for i in range(nodes):
         for j in dof_neighbors[i]: # flux from node j to node i, j is a neighbour of i
-            F[i,j] = M[i, j] * (du_dt[i] - du_dt[j]) + D[i, j] * (u_Low[i] - u_Low[j])
+            F[i,j] = M[i, j] * (du_dt[i] - du_dt[j]) + D[i, j] * (u_LO[i] - u_LO[j])
     F.setdiag(0)
     
     ## 3. Calculate correction factor matrix Alpha 
@@ -265,35 +269,29 @@ def fct_solve(A, rhs, u_n, dt, nodes, M, M_lumped, dof_neighbors, non_flux_mat=N
     p_pos = np.ravel(F.maximum(0).sum(axis = 1))
     p_neg = np.ravel(F.minimum(0).sum(axis = 1))
 
-    # (2) compute distance to local extremum of u_Low(Q) 
-    u_Low_max = np.zeros(nodes)
-    u_Low_min = np.zeros(nodes)
+    # (2) compute distance to local extremum of u_LO(Q) 
+    u_LO_max = np.zeros(nodes)
+    u_LO_min = np.zeros(nodes)
     for i in range(nodes):
         # Find the maximum value among the vector elements corresponding to 
         # the node and its neighbors
-        max_value = max(u_Low[dof_index] for dof_index in dof_neighbors[i])
-        min_value = min(u_Low[dof_index] for dof_index in dof_neighbors[i])
+        max_value = max(u_LO[dof_index] for dof_index in dof_neighbors[i])
+        min_value = min(u_LO[dof_index] for dof_index in dof_neighbors[i])
     
-        u_Low_max[i] = max_value
-        u_Low_min[i] = min_value
+        u_LO_max[i] = max_value
+        u_LO_min[i] = min_value
         
-    q_pos = u_Low_max - u_Low
-    q_neg = u_Low_min - u_Low
+    q_pos = u_LO_max - u_LO
+    q_neg = u_LO_min - u_LO
     
     # (3) compute nodal correction factors (R)
     r_pos = np.ones(nodes)
     r_neg = np.ones(nodes)
-    r_pos[p_pos != 0] = np.minimum(1, M_lumped_diag[p_pos != 0]*q_pos[ p_pos!= 0]
+    r_pos[p_pos != 0] = np.minimum(1, M_L_diag[p_pos != 0]*q_pos[ p_pos!= 0]
                                   / (dt * p_pos[p_pos != 0]))
-    r_neg[p_neg != 0] = np.minimum(1, M_lumped_diag[p_neg != 0]*q_neg[ p_neg!= 0]
+    r_neg[p_neg != 0] = np.minimum(1, M_L_diag[p_neg != 0]*q_neg[ p_neg!= 0]
                                   / (dt * p_neg[p_neg != 0]))
     
-    
-    # ## IDEA: reset r to 1 on boundary nodes (normally used with non-zero-flux BCs)
-    # _, boundary_nodes_dof = generate_boundary_nodes(nodes, vertex_to_dof)
-    # r_pos[boundary_nodes_dof] = 1
-    # r_neg[boundary_nodes_dof] = 1
-
     # (4) limit the raw antidiffusive fluxes (calculate correction factors)    
     F_nz = sparse_nonzero(F)
     Fbar = np.zeros(nodes)
@@ -304,7 +302,7 @@ def fct_solve(A, rhs, u_n, dt, nodes, M, M_lumped, dof_neighbors, non_flux_mat=N
         Fbar[int(F_nz[i, 0])] += F_nz[i, 3]*flux_pos + (1-F_nz[i,3])*flux_neg
     # -----------------------------------------------------------------------
     
-    ## 4. Correct u_Low^{n+1} explicitly:
-    u_np1 = u_Low + dt*Fbar/M_lumped_diag
+    ## 4. Correct u_LO^{n+1} explicitly:
+    u_np1 = u_LO + dt*Fbar/M_L_diag
     
     return u_np1 
