@@ -90,6 +90,29 @@ def exact_rotated_profile(X, Y, slit_width, theta):
     X0, Y0 = rotate_to_initial_frame(X, Y, theta)
     return u_init(X0, Y0, slit_width)
 
+def save_output_arrays(out_dir, exact_re, u_no_fct_re, u_low_order_re, u_fct_re,
+                       X, Y, a1, a2, deltax, dt, T, plot_time, theta,
+                       slit_width, om):
+    print("saving outputs to ", out_dir)
+    np.save(out_dir / "exact_re.npy", exact_re)
+    np.save(out_dir / "u_no_fct_re.npy", u_no_fct_re)
+    np.save(out_dir / "u_low_order_re.npy", u_low_order_re)
+    np.save(out_dir / "u_fct_re.npy", u_fct_re)
+    np.save(out_dir / "X.npy", X)
+    np.save(out_dir / "Y.npy", Y)
+
+    metadata = {
+        "a1": a1,
+        "a2": a2,
+        "deltax": deltax,
+        "dt": dt,
+        "T": T,
+        "plot_time": plot_time,
+        "theta": theta,
+        "slit_width": slit_width,
+        "om": om,
+    }
+    np.save(out_dir / "plot_metadata.npy", metadata, allow_pickle=True)
 
 vec_field = velocity(X,Y)
 
@@ -232,6 +255,25 @@ save_thesis_subfigure(
     out_dir / f"sbr_fct_t{plot_time:.3f}.pdf",
     a1, a2, X, Y,
     contour_field=exact_re,
+)
+
+save_output_arrays(
+    out_dir,
+    exact_re,
+    u_no_fct_re,
+    u_LO_re,
+    u_fct_re,
+    X,
+    Y,
+    a1,
+    a2,
+    deltax,
+    dt,
+    T,
+    plot_time,
+    theta,
+    slit_width,
+    om,
 )
 
 exact_dof = reorder_vector_to_dof(exact_re.reshape(nodes), 1, nodes, vertextodof)
