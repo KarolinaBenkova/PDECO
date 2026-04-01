@@ -1,3 +1,6 @@
+from pathlib import Path
+import json
+
 import dolfin as df
 import numpy as np
 import matplotlib.pyplot as plt
@@ -19,9 +22,11 @@ from shared.norms import l2_norm_sq_q
 
 # ---------------------------------------------------------------------------
 ### PDE-constrained optimisation problem for the advection-diffusion equation
+# ----------------------------------------------------------------------------
 ### Solved using Flux-corrected transport method
 ### Formed for all-time optimization
 ### Exact solution for testing provided
+# ----------------------------------------------------------------------------
 # min_{u,v,a,b} 1/2*||u-\hat{u}||^2 + beta/2*||c||^2  (norms in L^2)
 # subject to:
 #  u_t - d_u*grad^2(u) + w ⋅ grad(u)) = c + g       in Ωx[0,T]
@@ -42,34 +47,50 @@ from shared.norms import l2_norm_sq_q
 #                                   c = P_[ca,cb] (1/beta*p) in Ωx[0,T]
 # ---------------------------------------------------------------------------
 
-## Define the parameters
+# Set the working directory to be ../PDECO/scripts/ (cd here first)
+script_dir = Path.cwd()
+out_dir = script_dir.parent / "outputs" / "advection_diffusion_exact"
+out_dir.mkdir(parents=True, exist_ok=True)
+
+# Set domain parameters
 a1 = 0
 a2 = 1
-deltax = 0.1/2
+deltax = 0.05
 intervals_line = round((a2-a1)/deltax)
+
+# Regularization parameter
 beta = 0.001
-# box constraints for c, exact solution is in [0,1]
+
+# Diffusion coefficient
+d_u = 0.001
+
+# Box constraints for c, exact solution is in [0,1]
 c_upper = 0.5
 c_lower = 0
+
+# Parameters for exact solution
 e1 = 0.2
 e2 = 0.3
 k1 = 1
 k2 = 1
 
-# diffusion coefficient
-d_u = 0.001
-
-dt = deltax**2 #0.01
+# Time discretization parameters
+dt = 2*deltax**2
 T = 1
 num_steps = round(T / dt)
-tol = 10**-4 # !!!
+tol = 10**-4
 optim = "alltime"
-# Initialize a square mesh
+
+# Plotting options
+show_plots = True
+save_solution_plots_every = 50
+
+# Assuming a square grid throughout
 mesh = df.RectangleMesh(df.Point(a1, a1), df.Point(a2, a2), intervals_line, intervals_line)
+
 V = df.FunctionSpace(mesh, 'CG', 1)
 nodes = V.dim()    
 sqnodes = int(round(np.sqrt(nodes)))
-
 u = df.TrialFunction(V)
 v = df.TestFunction(V)
 
@@ -77,7 +98,16 @@ X = np.arange(a1, a2 + deltax, deltax)
 Y = np.arange(a1, a2 + deltax, deltax)
 X, Y = np.meshgrid(X,Y)
 
-show_plots = True
+vertextodof = df.vertex_to_dof_map(V)
+
+mesh.init(0, 1)
+dof_neighbors = find_node_neighbours(mesh, nodes, vertextodof)
+
+# Run-specific output directory
+run_name = "{}_dx{}_dt{}_T{}_beta{}".format(optim, deltax, round(dt,10), T, beta)
+run_name = run_name.replace(".", "p")
+run_out_dir = out_dir / run_name
+run_out_dir.mkdir(parents=True, exist_ok=True)
 
 def uex(t,X,Y,e1,k1):
     '''
@@ -148,65 +178,6 @@ def velocity(X,Y,a1,a2):
 
     return wx, wy, wind
 
-vertextodof = df.vertex_to_dof_map(V)
-
-mesh.init(0, 1)
-dof_neighbors = find_node_neighbours(mesh, nodes, vertextodof)
-
-_,_,wind = velocity(X,Y,a1,a2)
-
-# ----------------------------------------------------------------------------
-
-###############################################################################
-################### Define the stationary matrices ###########################
-###############################################################################
-
-# Mass matrix
-M = assemble_sparse_lil(u * v * df.dx)
-# Row-lumped mass matrix
-M_L = row_lump(M,nodes)
-# Stiffness matrix
-K = assemble_sparse(df.dot(df.grad(u), df.grad(v)) * df.dx)
-# Advection matrix
-A = assemble_sparse(df.dot(wind, df.grad(v))*u * df.dx)
-
-## System matrix for the state equation: A_u = A_u_diff + A_u_adv
-A_u_diff = d_u * K
-A_u_adv = - A
-
-## System matrix for the adjoint equation: A_p = A_p_diff + A_p_adv
-A_p_diff = d_u * K 
-A_p_adv = A
-
-###############################################################################
-########################### Initial guesses for GD ############################
-###############################################################################
-
-vec_length = (num_steps + 1)*nodes # include zero and final time
-g_orig = np.zeros(vec_length)
-uhat_orig = np.zeros(vec_length)
-for i in range(0, num_steps + 1): 
-    start = i * nodes
-    end = (i + 1) * nodes
-    g_orig[start : end] = gex(i * dt, X, Y, e1, e2, k1, k2, d_u, c_lower, c_upper).reshape(nodes)
-    uhat_orig[start : end] = uhatex(i * dt, X, Y, e1, e2, k1, k2, d_u).reshape(nodes)
-
-uk = np.zeros(vec_length)
-pk = np.zeros(vec_length)
-dk = np.zeros(vec_length)
-uhat = np.zeros(vec_length)
-wk = np.zeros(vec_length)
-
-# Control: Note that the first slice is inactive due to the scheme design
-# [M + dt*A_u]u^{n+1} = M u^n + dt*c^{n+1} + dt*q^n (c^0 never used)
-ck = np.zeros(vec_length)
-
-g = reorder_vector_to_dof(g_orig, num_steps + 1, nodes, vertextodof)
-uhat = reorder_vector_to_dof(uhat_orig, num_steps + 1, nodes, vertextodof)
-u0 = reorder_vector_to_dof(uex(0, X, Y, e1, k1).reshape(nodes), 1, nodes, vertextodof)
-
-uk[:nodes] = u0
-
 def fct_solve_adv_diff_state(control, state_base, var2_base, V, nodes,
                              num_steps, dt, dof_neighbors):
     """
@@ -234,6 +205,121 @@ def fct_solve_adv_diff_state(control, state_base, var2_base, V, nodes,
 
     return state, None
 
+_,_,wind = velocity(X,Y,a1,a2)
+
+###################### Assemble matrices for the solver ########################
+# Mass matrix
+M = assemble_sparse_lil(u * v * df.dx)
+# Row-lumped mass matrix
+M_L = row_lump(M,nodes)
+# Stiffness matrix
+K = assemble_sparse(df.dot(df.grad(u), df.grad(v)) * df.dx)
+# Advection matrix
+A = assemble_sparse(df.dot(wind, df.grad(v))*u * df.dx)
+
+## System matrix for the state equation: A_u = A_u_diff + A_u_adv
+A_u_diff = d_u * K
+A_u_adv = - A
+
+## System matrix for the adjoint equation: A_p = A_p_diff + A_p_adv
+A_p_diff = d_u * K 
+A_p_adv = A
+
+##################### Construct vectors for the solver ########################
+
+vec_length = (num_steps + 1)*nodes # include zero and final time
+g_orig = np.zeros(vec_length)
+uhat_orig = np.zeros(vec_length)
+for i in range(0, num_steps + 1): 
+    start = i * nodes
+    end = (i + 1) * nodes
+    g_orig[start : end] = gex(i * dt, X, Y, e1, e2, k1, k2, d_u, c_lower, c_upper).reshape(nodes)
+    uhat_orig[start : end] = uhatex(i * dt, X, Y, e1, e2, k1, k2, d_u).reshape(nodes)
+
+
+uk = np.zeros(vec_length)
+pk = np.zeros(vec_length)
+dk = np.zeros(vec_length)
+uhat = np.zeros(vec_length)
+wk = np.zeros(vec_length)
+
+# Control: Note that the first slice is inactive due to the scheme design
+# [M + dt*A_u]u^{n+1} = M u^n + dt*c^{n+1} + dt*q^n (c^0 never used)
+# however, t=0 slices are used in L^2 norm calculation for consistency with 
+# the continuous problem formulation
+ck = np.zeros(vec_length)
+
+g = reorder_vector_to_dof(g_orig, num_steps + 1, nodes, vertextodof)
+uhat = reorder_vector_to_dof(uhat_orig, num_steps + 1, nodes, vertextodof)
+u0 = reorder_vector_to_dof(uex(0, X, Y, e1, k1).reshape(nodes), 1, nodes, vertextodof)
+
+uk[:nodes] = u0
+
+######################### Check the 3 M-matrix properties #####################
+# from fct.algorithm import artificial_diffusion_mat
+# from scipy.sparse import spdiags
+# M_L = row_lump(M,nodes)
+# D = artificial_diffusion_mat(-A_u_adv)
+# A_u = A_u_diff + A_u_adv
+# Mat_LO = M_L + dt * (A_u - D)
+
+# ## 1. all diag. coefs are positive
+# diag_LO = Mat_LO.diagonal()
+# print("1. All diagonal coefficients are positive:", np.all(diag_LO > 0))
+
+# ## 2. no positive off-diagonal entries
+# diag_LO = spdiags(diag_LO, diags=0, m=nodes, n=nodes)
+# Mat_LO_offdiag = Mat_LO - diag_LO
+# print("2. Off-diagonal coefficients are non-positive:", np.all(np.all(Mat_LO_offdiag.todense() <= 0)))
+
+# ## 3. diagonally dominant
+# Mat_LO_rowsums = np.sum(Mat_LO.todense(), axis=1)
+# print("3. Diagonal dominance:", np.all(Mat_LO_rowsums > 0))
+
+# D = artificial_diffusion_mat(-A_p_adv)
+# A_p = A_p_diff + A_p_adv
+# Mat_LO = M_L + dt * (A_p - D)
+
+# ## 1. all diag. coefs are positive
+# diag_LO = Mat_LO.diagonal()
+# print("1. All diagonal coefficients are positive:", np.all(diag_LO > 0))
+
+# ## 2. no positive off-diagonal entries
+# diag_LO = spdiags(diag_LO, diags=0, m=nodes, n=nodes)
+# Mat_LO_offdiag = Mat_LO - diag_LO
+# print("2. Off-diagonal coefficients are non-positive:", np.all(np.all(Mat_LO_offdiag.todense() <= 0)))
+
+# ## 3. diagonally dominant
+# Mat_LO_rowsums = np.sum(Mat_LO.todense(), axis=1)
+# print("3. Diagonal dominance:", np.all(Mat_LO_rowsums > 0))
+
+###############################################################################
+
+params = {
+    "a1": a1,
+    "a2": a2,
+    "deltax": deltax,
+    "intervals_line": intervals_line,
+    "beta": beta,
+    "c_upper": c_upper,
+    "c_lower": c_lower,
+    "e1": e1,
+    "e2": e2,
+    "k1": k1,
+    "k2": k2,
+    "d_u": d_u,
+    "dt": round(dt,10),
+    "T": T,
+    "num_steps": num_steps,
+    "tol": tol,
+    "optim": optim,
+    "nodes": nodes,
+    "sqnodes": sqnodes,
+    "show_plots": show_plots,
+    "save_solution_plots_every": save_solution_plots_every,
+}
+
+
 ###############################################################################
 ###################### PROJECTED GRADIENT DESCENT #############################
 ###############################################################################
@@ -241,6 +327,7 @@ def fct_solve_adv_diff_state(control, state_base, var2_base, V, nodes,
 it = 0
 cost_fun_k = cost_functional(uk, uhat, ck, num_steps, dt, M, beta, optim)
 cost_fun_vals = []
+armijo_iters = []
 
 stop_crit = np.inf
 stop_crit2 = np.inf
@@ -328,30 +415,11 @@ while ((stop_crit >= tol ) or (stop_crit2 >= tol)) and it < 1000:
 
 
     print('Starting Armijo line search...')
-    ukp1, ckp1, iter = armijo_line_search_ref(
-        uk,
-        ck,
-        dk,
-        uhat,
-        num_steps,
-        dt,
-        c_lower,
-        c_upper,
-        beta,
-        cost_fun_k,
-        nodes,
-        optim,
-        V,
-        gam=1e-4,
-        max_iter=10,
-        s0=1,
-        pde_solver=fct_solve_adv_diff_state,
-        dof_neighbors=dof_neighbors,
-        var2=None,
-        var2_target=None,
-        w1=wk,
-        w2=None,
-    )
+    ukp1, ckp1, armijo_iter = armijo_line_search_ref(
+        uk, ck, dk, uhat, num_steps, dt, c_lower, c_upper, beta, cost_fun_k, nodes,
+        optim, V, gam=1e-4, max_iter=10, s0=1, pde_solver=fct_solve_adv_diff_state,
+        dof_neighbors=dof_neighbors, w1=wk)
+    armijo_iters.append(armijo_iter)
 
     ######################### Check stopping criteria ##########################
     
@@ -384,8 +452,18 @@ while ((stop_crit >= tol ) or (stop_crit2 >= tol)) and it < 1000:
     
     print(f'{stop_crit=}')
     print(f'{stop_crit2=}')
-    plt.plot(cost_fun_vals)
-    plt.show()
+    plt.figure(figsize=(8, 5))
+    plt.plot(np.arange(1, len(cost_fun_vals) + 1), cost_fun_vals)
+    plt.xlabel('PGD iteration')
+    plt.ylabel('Cost functional')
+    plt.title('Cost Functional Evolution')
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(run_out_dir / "cost_functional_evolution.png", dpi=300)
+    if show_plots:
+        plt.show()
+    else:
+        plt.close()
     
 ###############################################################################   
 
@@ -448,10 +526,14 @@ for i in range(num_steps):
     E_c = np.linalg.norm(c_ex - c_re)
     E_p = np.linalg.norm(p_ex - p_re)
 
-    RE_u = E_u / np.linalg.norm(u_ex)
-    RE_c = E_c / np.linalg.norm(c_ex)
-    RE_p = E_p / np.linalg.norm(p_ex)
-
+    norm_u_ex = np.linalg.norm(u_ex)
+    norm_c_ex = np.linalg.norm(c_ex)
+    norm_p_ex = np.linalg.norm(p_ex)
+    
+    RE_u = E_u / norm_u_ex if norm_u_ex > 0 else np.nan
+    RE_c = E_c / norm_c_ex if norm_c_ex > 0 else np.nan
+    RE_p = E_p / norm_p_ex if norm_p_ex > 0 else np.nan
+    
     WE_u = deltax * E_u
     WE_c = deltax * E_c
     WE_p = deltax * E_p
@@ -472,7 +554,7 @@ for i in range(num_steps):
     c_ex = c_ex.reshape((sqnodes,sqnodes))
     p_ex = p_ex.reshape((sqnodes,sqnodes))
     
-    if show_plots is True and i%10 == 0:
+    if (i % save_solution_plots_every == 0) or (i == num_steps - 1) or (i == num_steps - 2):
         fig2 = plt.figure(figsize = (10,15))
         fig2.tight_layout(pad = 3.0)
         ax2 = plt.subplot(3,2,1)
@@ -501,26 +583,121 @@ for i in range(num_steps):
         im3 = plt.imshow(p_re, vmin = min_p, vmax = max_p)
         fig2.colorbar(im3)
         plt.title(f'Computed adjoint $p$ at t = {round(tU,5)}')
-        plt.show()
-        # plt.savefig(out_folder_name + f'plot_{i:03}.png')
-        # plt.close()
+        fig2.savefig(
+            run_out_dir / "solutions_t{:04d}.png".format(i + 1),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        if show_plots:
+            plt.show()
+            print('------------------------------------------------------')
+        else:
+            plt.close(fig2)
         
-    print('------------------------------------------------------')
+    
+
+time_points = np.arange(1, num_steps + 1) * dt
+plt.figure(figsize=(8, 5))
+plt.plot(time_points, werrs_u, label='u')
+plt.plot(time_points, werrs_c, label='c')
+plt.plot(time_points, werrs_p, label='p')
+plt.xlabel('t')
+plt.ylabel('Weighted error')
+plt.yscale('log')
+plt.title('Weighted Error Evolution')
+plt.legend()
+plt.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig(run_out_dir / "weighted_error_evolution.png", dpi=300)
+if show_plots:
+    plt.show()
+else:
+    plt.close()
+
+plt.figure(figsize=(8, 5))
+plt.plot(time_points, rel_errs_u, label='u')
+plt.plot(time_points, rel_errs_c, label='c')
+plt.plot(time_points, rel_errs_p, label='p')
+plt.xlabel('t')
+plt.ylabel('Relative error')
+plt.yscale('log')
+plt.title('Relative Error Evolution')
+plt.legend()
+plt.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig(run_out_dir / "relative_error_evolution.png", dpi=300)
+if show_plots:
+    plt.show()
+else:
+    plt.close()
+
+np.save(run_out_dir / "uk.npy", uk)
+np.save(run_out_dir / "ck.npy", ck)
+np.save(run_out_dir / "pk.npy", pk)
+np.save(run_out_dir / "uhat.npy", uhat)
+np.save(run_out_dir / "g.npy", g)
+np.save(run_out_dir / "u0.npy", u0)
+np.save(run_out_dir / "uk_re.npy", uk_re)
+np.save(run_out_dir / "ck_re.npy", ck_re)
+np.save(run_out_dir / "pk_re.npy", pk_re)
+np.save(run_out_dir / "X.npy", X)
+np.save(run_out_dir / "Y.npy", Y)
+np.save(run_out_dir / "cost_fun_vals.npy", np.asarray(cost_fun_vals))
+np.save(run_out_dir / "armijo_iters.npy", np.asarray(armijo_iters))
+np.save(run_out_dir / "rel_errs_u.npy", np.asarray(rel_errs_u))
+np.save(run_out_dir / "rel_errs_c.npy", np.asarray(rel_errs_c))
+np.save(run_out_dir / "rel_errs_p.npy", np.asarray(rel_errs_p))
+np.save(run_out_dir / "werrs_u.npy", np.asarray(werrs_u))
+np.save(run_out_dir / "werrs_c.npy", np.asarray(werrs_c))
+np.save(run_out_dir / "werrs_p.npy", np.asarray(werrs_p))
+
+summary = {
+    "stop_crit": float(stop_crit),
+    "stop_crit2": float(stop_crit2),
+    "pgd_iterations": int(it),
+    "armijo_iters": armijo_iters,
+    "armijo_min": int(min(armijo_iters)) if armijo_iters else None,
+    "armijo_max": int(max(armijo_iters)) if armijo_iters else None,
+    "armijo_mean": float(np.mean(armijo_iters)) if armijo_iters else None,
+    "armijo_total": int(sum(armijo_iters)) if armijo_iters else None,
+    "max_rel_err_u": float(np.nanmax(rel_errs_u)),
+    "max_rel_err_c": float(np.nanmax(rel_errs_c)),
+    "max_rel_err_p": float(np.nanmax(rel_errs_p)),
+    "max_werr_u": float(max(werrs_u)),
+    "max_werr_c": float(max(werrs_c)),
+    "max_werr_p": float(max(werrs_p)),
+}
+
+with open(run_out_dir / "parameters.json", "w") as f:
+    json.dump(params, f, indent=2)
+
+with open(run_out_dir / "summary.json", "w") as f:
+    json.dump(summary, f, indent=2)
 
 print('\nThe script has finished running.\n')
+print(f"Saved outputs to {run_out_dir}")
 print(
     f"SC1 (c): {stop_crit}\n"
     f"SC2 (cost functional): {stop_crit2}\n"
     f"PGD iterations: {it}\n"
-    f"dx={deltax}, Armijo line search iterations: {iter}\n"
+    f"dx={deltax}\n"
 )
+print(f"Armijo iterations per PGD iteration: {armijo_iters}")
+if armijo_iters:
+    print(
+        "Armijo summary: min={}, max={}, mean={:.2f}, total={}".format(
+            min(armijo_iters),
+            max(armijo_iters),
+            np.mean(armijo_iters),
+            sum(armijo_iters),
+        )
+    )
 print(f'{dt=}, {T=}, {beta=}')
-print('\nRelative errors')
-print('u:', max(rel_errs_u))
-print('c:', max(rel_errs_c))
-print('p:', max(rel_errs_p))
-print('\nWeighted errors')
+print('\nMax. of relative errors')
+print('u:', np.nanmax(rel_errs_u))
+print('c:', np.nanmax(rel_errs_c))
+print('p:', np.nanmax(rel_errs_p))
+print('\nMax of weighted errors')
 print('u:', max(werrs_u))
 print('c:', max(werrs_c))
 print('p:', max(werrs_p))
-print(max(rel_errs_u), ',', max(rel_errs_c), ',', max(rel_errs_p), ',', max(werrs_u), ',', max(werrs_c), ',', max(werrs_p), ',', it )
