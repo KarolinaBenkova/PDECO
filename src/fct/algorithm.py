@@ -1,6 +1,6 @@
 import dolfin as df
 import numpy as np
-from scipy.sparse import lil_matrix, csr_matrix
+from scipy.sparse import lil_matrix, spdiags
 from scipy.sparse.linalg import spsolve
 from scipy.sparse import triu, tril
 from shared.iterative_solvers import chebyshev_semi_iter
