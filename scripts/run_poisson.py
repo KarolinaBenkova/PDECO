@@ -35,7 +35,7 @@ target_data_dir.mkdir(parents=True, exist_ok=True)
 # Set domain parameters
 a1 = -1
 a2 = 1
-deltax = 0.1/2/2
+deltax = 0.025
 intervals_line = round((a2-a1)/deltax)
 
 # Regularization parameter

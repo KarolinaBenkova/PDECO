@@ -36,14 +36,22 @@ def cost_functional(var1, var1_target, projected_control, num_steps, dt, M,
     """
     valid_options = ["alltime", "finaltime"]
     if optim not in valid_options:
-        raise ValueError(f"Invalid value for 'optim': '{optim}'. Must be one of {valid_options}.")
+        raise ValueError(
+            "Invalid value for 'optim': '{}'. Must be one of {}.".format(
+                optim, valid_options
+            )
+        )
 
     # Calculate data fidelity norms
     if optim == "alltime":
         print("Calculating L^2(Q)-norm...")
-        func = 0.5 * l2_norm_sq_q(var1 - var1_target, num_steps, dt, M)
+        func = 0.5 * l2_norm_sq_q(
+            var1 - var1_target, num_steps, dt, M, time_rule="left"
+        )
         if var2 is not None and var2_target is not None:
-            func += 0.5 * l2_norm_sq_q(var2 - var2_target, num_steps, dt, M)
+            func += 0.5 * l2_norm_sq_q(
+                var2 - var2_target, num_steps, dt, M, time_rule="left"
+            )
             
     elif optim == "finaltime":
         print("Calculating L^2(\Omega)-norm...")
@@ -54,8 +62,14 @@ def cost_functional(var1, var1_target, projected_control, num_steps, dt, M,
             func += 0.5 * l2_norm_sq_omega(var2[num_steps * nodes:] - var2_target, M)
             
     else:
-        raise ValueError(f"The selected option {optim} is invalid.")
+        raise ValueError("The selected option {} is invalid.".format(optim))
     
     # Add the regularization term for the control
-    func += beta / 2 * l2_norm_sq_q(projected_control, num_steps, dt, M)
+    func += beta / 2 * l2_norm_sq_q(
+        projected_control,
+        num_steps,
+        dt,
+        M,
+        time_rule="right",
+    )
     return func

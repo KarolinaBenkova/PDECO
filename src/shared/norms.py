@@ -19,11 +19,15 @@ def relative_eror(new,old):
     """
     return np.linalg.norm(new - old)/np.linalg.norm(old)
 
-def l2_norm_sq_q(phi, num_steps, dt, M):
+def l2_norm_sq_q(phi, num_steps, dt, M, time_rule):
     """
     Calculates the squared norm in L^2-space of given vector phi using FEM in 
-    space and trapezoidal rule over Q = [0,T] x Omega.
-    \|phi\|^2_{L^2(Q)} = int_Q phi^2 dx dy dt = sum_k (dt_k/2)*phi_k^T*M*phi_k.
+    space over Q = [0,T] x Omega with a selectable quadrature rule in time.
+    The available rules are:
+    - "trapezoidal": dt * [0.5*phi_0^T M phi_0 + sum_{k=1}^{N-1} phi_k^T M phi_k
+      + 0.5*phi_N^T M phi_N]
+    - "left": dt * sum_{k=0}^{N-1} phi_k^T M phi_k
+    - "right": dt * sum_{k=1}^{N} phi_k^T M phi_k
 
     
     Parameters
@@ -37,18 +41,38 @@ def l2_norm_sq_q(phi, num_steps, dt, M):
         Time step size.
     M : scipy.sparse.spmatrix
         Mass matrix.
+    time_rule : str {"trapezoidal", "left", "right"}
+        Time quadrature rule used to approximate the integral.
 
     Returns
     -------
     norm_sq : float
         Squared L^2 norm of phi in spatiotemporal domain Q.
     """
-    phi_slices = np.split(phi,num_steps+1)
-    trapez_coefs = np.ones(num_steps+1)
-    trapez_coefs[0] = 0.5
-    trapez_coefs[-1] = 0.5
-    
-    norm_sq = sum([trapez_coefs[i]*phi_slices[i].transpose() @ M @ phi_slices[i] for i in range(num_steps+1)]) *dt
+    phi_slices = np.split(phi, num_steps + 1)
+    valid_rules = ["trapezoidal", "left", "right"]
+    if time_rule not in valid_rules:
+        raise ValueError(
+            "Invalid value for 'time_rule': '{}'. Must be one of {}.".format(
+                time_rule, valid_rules
+            )
+        )
+
+    if time_rule == "trapezoidal":
+        weights = np.ones(num_steps + 1)
+        weights[0] = 0.5
+        weights[-1] = 0.5
+    elif time_rule == "left":
+        weights = np.zeros(num_steps + 1)
+        weights[:num_steps] = 1.0
+    else:
+        weights = np.zeros(num_steps + 1)
+        weights[1:] = 1.0
+
+    norm_sq = sum(
+        weights[i] * phi_slices[i].transpose().dot(M.dot(phi_slices[i]))
+        for i in range(num_steps + 1)
+    ) * dt
     return norm_sq
 
 def l2_norm_sq_omega(phi, M):
@@ -69,7 +93,7 @@ def l2_norm_sq_omega(phi, M):
     norm_sq : float
         Squared L^2 norm of phi in spatial domain Omega.
     """
-    norm_sq = phi.transpose() @ M @ phi
+    norm_sq = phi.transpose().dot(M.dot(phi))
     return norm_sq
 
 def norm_true_control(example, T, dt, M, V, c_a=None):
@@ -98,7 +122,11 @@ def norm_true_control(example, T, dt, M, V, c_a=None):
     """
     valid_options = ["nonlinear", "Schnak", "chtxs"]
     if example not in valid_options:
-        raise ValueError(f"Invalid value for 'example': '{example}'. Must be one of {valid_options}.")
+        raise ValueError(
+            "Invalid value for 'example': '{}'. Must be one of {}.".format(
+                example, valid_options
+            )
+        )
     
     num_steps = round(T / dt)
 
@@ -113,7 +141,6 @@ def norm_true_control(example, T, dt, M, V, c_a=None):
     elif example == "Schnak":
         vec_length = (num_steps + 1) * M.shape[0]
         control_vector_td = c_a * np.ones(vec_length)
-    control_norm = l2_norm_sq_q(control_vector_td, num_steps, dt, M)
+    control_norm = l2_norm_sq_q(control_vector_td, num_steps, dt, M, "trapezoidal")
     
     return control_norm
-

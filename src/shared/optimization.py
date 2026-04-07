@@ -1,14 +1,13 @@
-import dolfin as df
 import numpy as np
 
-from shared.assembly import assemble_sparse
 from shared.norms import l2_norm_sq_q
 from shared.objective import cost_functional
 
 def armijo_line_search_ref(var1, c, d, var1_target, num_steps, dt, c_lower, 
                        c_upper, beta, costfun_init, nodes, optim, V, gam=1e-4, 
                        max_iter=10, s0=1, pde_solver=None, dof_neighbors=None, 
-                       var2=None, var2_target=None, w1=None, w2=None):
+                       var2=None, var2_target=None, w1=None, w2=None, M=None,
+                       return_details=False):
     """
     Performs Projected Armijo Line Search to find the optimal step size for a source control problem.
 
@@ -62,6 +61,11 @@ def armijo_line_search_ref(var1, c, d, var1_target, num_steps, dt, c_lower,
         Increment for var1 in linear problems.
     w2 : numpy.ndarray [optional]
         Increment for var2 in linear problems.
+    M : scipy.sparse.spmatrix [optional]
+        Mass matrix used in the control-space norm. Passing this avoids
+        reassembly inside the Armijo routine.
+    return_details : bool, default False
+        If True, also return the accepted cost functional value and step size.
 
     Returns
     -------
@@ -71,6 +75,8 @@ def armijo_line_search_ref(var1, c, d, var1_target, num_steps, dt, c_lower,
     (var1, c_inc, k + 1) : tuple (numpy.ndarray,numpy.ndarray,int)
         Returned if var2 is not given. Includs updated state, control and optimal 
         step size.
+    If return_details is True, the accepted cost functional value and step size
+    are appended to the returned tuple.
 
     Notes:
     - control_dif_L2: Stationarity measure defined as the norm of the projected 
@@ -96,9 +102,14 @@ def armijo_line_search_ref(var1, c, d, var1_target, num_steps, dt, c_lower,
     
     valid_options = ["alltime", "finaltime"]
     if optim not in valid_options:
-        raise ValueError(f"Invalid value for 'optim': '{optim}'. Must be one of {valid_options}.")
+        raise ValueError(
+            "Invalid value for 'optim': '{}'. Must be one of {}.".format(
+                optim, valid_options
+            )
+        )
 
-    M = assemble_sparse(df.TrialFunction(V) * df.TestFunction(V) * df.dx)
+    if M is None:
+        raise ValueError("Mass matrix M must be provided to armijo_line_search_ref.")
     var1_base = var1.copy() 
     var2_base = var2.copy() if var2 is not None else None
 
@@ -109,7 +120,7 @@ def armijo_line_search_ref(var1, c, d, var1_target, num_steps, dt, c_lower,
     armijo = float("inf") 
 
     for k in range(max_iter): 
-        print(f"{k=}")
+        print("k={}".format(k))
         c_unprojected = c + s * d
         c_trial = update_control(c, s, d)
         projection_active = not np.allclose(c_trial, c_unprojected)
@@ -138,20 +149,28 @@ def armijo_line_search_ref(var1, c, d, var1_target, num_steps, dt, c_lower,
         costfun_trial = compute_cost(var1_trial, var2_trial, c_trial)
             
         armijo = costfun_trial - costfun_init
-        control_dif_L2 = l2_norm_sq_q(c_trial - c, num_steps, dt, M)
+        control_dif_L2 = l2_norm_sq_q(c_trial - c, num_steps, dt, M, "right")
         
-        print(f"Updated cost={costfun_trial}, Orig. cost={costfun_init}")
-        print(f"Cost difference={armijo}")
-        print(f"Threshold value: {-gam/s*control_dif_L2=}")
+        print("Updated cost={}, Orig. cost={}".format(costfun_trial, costfun_init))
+        print("Cost difference={}".format(armijo))
+        print("Threshold value: {}".format(-gam / s * control_dif_L2))
         s_last = s
 
         # Check Armijo stopping condition
         if armijo <= -gam / s * control_dif_L2:
-            print(f"Converged in {k+1} iterations: Armijo condition satisfied.")
+            print("Converged in {} iterations: Armijo condition satisfied.".format(k + 1))
             break
         s /= 2
 
     if armijo > -gam / s_last * control_dif_L2:
-        print(f"Stopped: Maximum number of iterations reached ({max_iter}) .")
+        print("Stopped: Maximum number of iterations reached ({}) .".format(max_iter))
 
-    return (var1_trial, var2_trial, c_trial, k + 1) if var2 is not None else (var1_trial, c_trial, k + 1)
+    if var2 is not None:
+        result = (var1_trial, var2_trial, c_trial, k + 1)
+    else:
+        result = (var1_trial, c_trial, k + 1)
+
+    if return_details:
+        result += (costfun_trial, s_last)
+
+    return result
