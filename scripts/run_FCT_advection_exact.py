@@ -76,7 +76,7 @@ k2 = 1
 
 # Time discretization parameters
 dt = 2*deltax**2
-T = 0.1
+T = 0.5
 num_steps = round(T / dt)
 tol = 10**-3
 optim = "alltime"
@@ -534,8 +534,8 @@ for i in range(num_steps + 1):
     rel_errs_u.append(RE_u)
     rel_errs_c.append(RE_c)
     rel_errs_p.append(RE_p)
-    abs_errs_u.append(E_u)
-    abs_errs_c.append(E_c)
+    abs_errs_u.append(np.nan if i == 0 else E_u)
+    abs_errs_c.append(np.nan if i == 0 else E_c)
     abs_errs_p.append(E_p)
 
     u_re = u_re.reshape((sqnodes,sqnodes))
