@@ -55,14 +55,14 @@ out_dir.mkdir(parents=True, exist_ok=True)
 # Set domain parameters
 a1 = 0
 a2 = 1
-deltax = 0.1/2/2
+deltax = 0.1
 intervals_line = round((a2-a1)/deltax)
 
 # Regularization parameter
 beta = 0.1
 
 # Diffusion coefficient
-d_u = 0.001
+d_u = 0.0001
 
 # Box constraints for c, exact solution is in [0,1]
 c_upper = 10**10 #0.5

@@ -12,7 +12,7 @@ from shared.fenics_utils import reorder_vector_from_dof, reorder_vector_to_dof
 from shared.norms import l2_norm_sq_omega
 from poisson.data import generate_target
 # ---------------------------------------------------------------------------
-### PDE-constrained optimisation problem for the Poisson equation (Dirichlet BC)
+### PDE-constrained optimization problem for the Poisson equation (Dirichlet BC)
 # min_{u,c} 1/2*||u-\hat{u}||^2 + beta/2*||c||^2  (norms in L^2(Ω))
 # subject to:
 #      - grad^2 u = c        in Ω
