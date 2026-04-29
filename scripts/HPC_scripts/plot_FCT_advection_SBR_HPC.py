@@ -5,7 +5,7 @@ from advection.plotting import save_reconstructed_sbr_plots
 
 # Load saved HPC outputs and recreate the same plots as the low-resolution script.
 script_dir = Path.cwd()
-data_dir = script_dir.parent / "outputs" / "example1_cylinder_rotation" / "eddie_highres"
+data_dir = script_dir.parent / "outputs" / "example1_cylinder_rotation" / "om_pi" / "eddie_highres"
 out_dir = data_dir
 
 exact_re = np.load(data_dir / "exact_re.npy")

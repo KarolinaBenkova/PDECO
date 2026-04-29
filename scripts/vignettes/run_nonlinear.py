@@ -14,6 +14,24 @@ from shared.fenics_utils import reorder_vector_from_dof, reorder_vector_to_dof
 from shared.iterative_solvers import MinresCounter, chebyshev_semi_iter
 from shared.norms import l2_norm_sq_q
 
+# ----------------------------------------------------------------------------
+# Script to solve the PDECO problem with nonlinear equation
+# ----------------------------------------------------------------------------
+# Solves the PDECO problem below all-at-once with MINRES
+# min_c 1/2*||u(T) - û_T||² + β/2*||c||² (L²-norms over Ω and Ω × [0,T])
+# subject to:
+#   du/dt + D_u ∇^2 u - u + (1/3)*u³ = c      in Ω × [0,T]
+#                              ∂u/∂n = 0      on ∂Ω × [0,T]
+#                               u(0) = u0(x)  in Ω
+
+# Additional optimality conditions:
+# - Adjoint equation, BC and final-time condition
+#   -dp/dt + D_p ∇^2 p - p + u²*p = 0           in Ω × [0,T]
+#                           ∂p/∂n = 0           on ∂Ω × [0,T]
+#                            p(T) = û_T - u(T)  in Ω
+# - Gradient equation:    β*c - p = 0           in Ω × [0,T]
+# ---------------------------------------------------------------------------
+
 
 def exact_state(t, X, Y):
     return np.exp(t) * np.cos(np.pi * X) * np.cos(np.pi * Y)

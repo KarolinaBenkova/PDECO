@@ -20,14 +20,14 @@ from advection.plotting import plot_comparison, save_thesis_subfigure
 # Script to solve the advection equation with solid body rotation
 # ----------------------------------------------------------------------------
 # Flux-corrected transport method for the advection equation
-#   du/dt + w \dot grad(u)) = 0        in Ωx[0,T]
-#            dot(grad u, n) = 0        on ∂Ωx[0,T]
-#                     du/dn = 0        on ∂Ωx[0,T]
-#                      u(0) = u0(x)    in Ω
+#      u_t + w ⋅ ∇u = 0        in Ωx[0,T]
+#            ∇u ⋅ n = 0        on ∂Ωx[0,T]
+#             ∂u/∂n = 0        on ∂Ω × [0,T]
+#              u(0) = u0(x)    in Ω
 
 # w = velocity/wind vector with the following properties:
-#                   div (w) = 0        in Ωx[0,T]
-#                  w \dot n = 0        on ∂Ωx[0,T]
+#             ∇ ⋅ w = 0        in Ωx[0,T]
+#             w ⋅ n = 0        on ∂Ωx[0,T]
 # Choose w = omega*(-x2, x1) for rotation 
 # ----------------------------------------------------------------------------
 

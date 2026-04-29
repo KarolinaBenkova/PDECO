@@ -15,7 +15,7 @@ script_dir = Path(__file__).resolve().parent
 project_dir = script_dir.parent
 sys.path.insert(0, str(project_dir / "src"))
 
-import run_nonlinear as rn
+import scripts.vignettes.run_nonlinear as rn
 from shared.assembly import assemble_sparse
 from shared.fenics_utils import reorder_vector_to_dof
 from shared.iterative_solvers import MinresCounter

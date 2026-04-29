@@ -15,17 +15,18 @@ from shared.fenics_utils import reorder_vector_from_dof, reorder_vector_to_dof
 from shared.norms import l2_norm_sq_omega
 
 # ---------------------------------------------------------------------------
-### PDE-constrained optimisation problem for the Poisson equation
-# min_{u,c} 1/2*||u-\hat{u}||^2 + beta/2*||c||^2  (norms in L^2(Omega))
+# PDE-constrained optimisation problem for the Poisson equation
+# ---------------------------------------------------------------------------
+# min_c 1/2*||u-û||^2 + β/2*||c||^2  (norms in L^2(Ω))
 # subject to:
-#       - grad^2 u = c + f         in Omega
-#                  u = g           on boundary
+#       - ∇^2 u = c + f     in Ω
+#             u = g         on ∂Ωx
 #
 # Optimality conditions:
-#  - grad^2 u = c + f                    in Omega
-#  - grad^2 p = \hat{u} - u              in Omega
-#           c = proj_[c_lower,c_upper] (1/beta * p)
-#                  u = g, p = 0          on boundary
+#       - ∇^2 u = c + f          in Ω
+#        - ∇^2 p = û - u         in Ω
+#              u = g, p = 0      on ∂Ωx
+#              c = proj_[c_lower,c_upper] (1/β * p)
 # ---------------------------------------------------------------------------
 
 

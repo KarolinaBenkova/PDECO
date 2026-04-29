@@ -1,6 +1,5 @@
 import os
 import numpy as np
-import pandas as pd
 
 from shared.fenics_utils import reorder_vector_from_dof
 
@@ -30,14 +29,38 @@ def import_data_final(file_path, nodes, vertex_to_dof, num_steps=0,
         data_re: data in vertex ordering given as 2D array (for plotting).
         data: data in DoF ordering as 1D array (for computations).
     """        
-    sqnodes = round(np.sqrt(nodes))
+    sqnodes = int(round(np.sqrt(nodes)))
     data = np.genfromtxt(file_path, delimiter=",")
+    data = np.atleast_1d(data).reshape(-1)
+
+    if data.size == 0 or np.all(np.isnan(data)):
+        raise ValueError(
+            "No usable numeric data found in '{}'. Expected at least {} entries."
+            .format(file_path, nodes if not time_dep else (num_steps + 1) * nodes)
+        )
+
     if time_dep: # for use with all-time optimization
         # Subset the data
+        expected_size = (num_steps + 1) * nodes
+        if data.size < expected_size:
+            raise ValueError(
+                "Target trajectory '{}' has {} entries, but {} are required "
+                "for num_steps={} and nodes={}.".format(
+                    file_path, data.size, expected_size, num_steps, nodes
+                )
+            )
         data = data[:(num_steps + 1) * nodes]
         data_re = reorder_vector_from_dof(data, num_steps + 1, nodes, vertex_to_dof)
 
     if not time_dep: # only loads one frame for final-time target state
+        expected_size = (num_steps + 1) * nodes
+        if data.size < expected_size:
+            raise ValueError(
+                "Target snapshot '{}' has {} entries, but at least {} are required "
+                "for num_steps={} and nodes={}.".format(
+                    file_path, data.size, expected_size, num_steps, nodes
+                )
+            )
         data = data[num_steps * nodes : (num_steps + 1) * nodes]
         data_re = reorder_vector_from_dof(data, 1, nodes, vertex_to_dof)
         data_re = data_re.reshape((sqnodes,sqnodes))
@@ -79,12 +102,12 @@ def extract_data(file_path, file_name, T, dt, nodes, vertex_to_dof):
     start_col = idx * nodes
     end_col = (idx + 1) * nodes
     
-    input_file = os.path.join(file_path, f"{file_name}.csv")
-    output_file = os.path.join(file_path, f"{file_name}_T{T}.csv")
+    input_file = os.path.join(file_path, "{}.csv".format(file_name))
+    output_file = os.path.join(file_path, "{}_T{}.csv".format(file_name, T))
     
-    # Load only the required columns
-    data = pd.read_csv(input_file, header=None, usecols=range(start_col, end_col), nrows=1)
-    
-    np.savetxt(output_file, data.to_numpy().flatten(), delimiter=",")
-    print(f"Extracted data at {T=} into {output_file}.")
+    data = np.genfromtxt(input_file, delimiter=",")
+    data = data[start_col:end_col]
+
+    np.savetxt(output_file, data.flatten(), delimiter=",")
+    print("Extracted data at T={} into {}.".format(T, output_file))
     return None

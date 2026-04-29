@@ -5,44 +5,47 @@ import sys
 import dolfin as df
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.sparse import block_diag, csr_matrix, hstack, identity, vstack
+from scipy.sparse import block_diag, csr_matrix, hstack, vstack
 from scipy.sparse.linalg import spsolve
 
-# repo_dir = Path(__file__).resolve().parent.parent
-# sys.path.insert(0, str(repo_dir / "src"))
+repo_dir = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(repo_dir / "src"))
 
 from shared.assembly import assemble_sparse_lil
 from shared.fenics_utils import reorder_vector_from_dof, reorder_vector_to_dof
 from shared.norms import l2_norm_sq_q, l2_norm_sq_omega
 
 # ---------------------------------------------------------------------------
-### PDE-constrained optimization problem for the heat equation (Neumann BC)
-## All-time optimization
-# min_{u,c} 1/2*||u-u_hat||^2 + beta/2*||c||^2  (norms in L^2(Q))
+# PDE-constrained optimization problem for the heat equation (Neumann BC)
+# Final-time optimization
+# ---------------------------------------------------------------------------
+# min_{u,c} 1/2*||u(T)-û_T||^2 + β/2*||c||^2  (norms in L^2(Ω), L^2(Q))
 # subject to:
-#  u_t - ∇^2u = f + c   in Ω × (0,T]
-#       ∂u/∂n = 0       on ∂Ω × [0,T]
-#        u(0) = u_0     in Ω
-
+#  u_t - ∇^2 u = f + c    in Ω
+#        ∂u/∂n = 0        on ∂Ω × [0,T]
+#       u(0,x) = u_0(x)   in Ω
+#
+# The script verifies a manufactured solution of the final-time system,
+# note that the function 'g' in the adjoint equation is not needed for testing.
 # Optimality system:
-#      u_t - ∇^2u = f + c        in Ω × (0,T]
-#     -p_t - ∇^2p = u_hat - u    in Ω × [0,T)
-#             c = p / beta       in Ω × [0,T)
-#          u(0) = u_0            in Ω
-#          p(T) = 0              in Ω
-#         ∂u/∂n = ∂p/∂n = 0      on ∂Ω × [0,T]
+#      u_t - ∇^2 u = f + c          in Ω × (0,T]
+#     -p_t - ∇^2 p = g              in Ω × [0,T)
+#             c = p / β          in Ω × [0,T)
+#          u(0) = u_0               in Ω
+#          p(T) = û(T) - u(T)   in Ω
+#         ∂u/∂n = ∂p/∂n = 0         on ∂Ω × [0,T]
 #
 # The analytical solution is
-#   u(t,x,y) = exp(t) phi(x1,x2)),
-#   p(t,x,y) = beta * 2 pi^2 * (exp(t) - exp(T)) phi(x1,x2),
-# with phi(x1,x2) = cos(pi x1) cos(pi x2); u_hat defined accordingly to satisfy u_hat - u = -p_t - Δp.
+#   u(t,x) = exp(t) phi(x1,x2), 
+#   p(t,x) = β * 2 π^2 * (exp(t) - exp(T)) phi(x1,x2),,
+# with phi(x1,x2) = cos(π x1) cos(π x2) c, f and g defined accordingly
 # ---------------------------------------------------------------------------
 
 # Set domain and time interval  parameters
 a1 = 0.0
 a2 = 1.0
 T = 0.1
-deltax_values = [0.05] #[0.1, 0.05]
+deltax_values = [0.1, 0.05]
 
 # Regularization parameter
 beta = 0.1
@@ -50,11 +53,9 @@ beta = 0.1
 # Show plots? 
 show_plots = False
 
-# script_dir = Path(__file__).resolve().parent
-script_dir = Path.cwd()
-out_dir = script_dir.parent / "outputs" / "vignette2_heat_AT"
+script_dir = Path(__file__).resolve().parent
+out_dir = script_dir.parent / "outputs" / "vignette2_heat"
 out_dir.mkdir(parents=True, exist_ok=True)
-
 
 def uex(t, X, Y):
     """
@@ -68,15 +69,6 @@ def pex(t, X, Y, T, beta):
     Exact adjoint solution on a meshgrid.
     """
     return beta * (np.exp(t) - np.exp(T)) * 2 * np.pi**2 * np.cos(np.pi * X) * np.cos(np.pi * Y)
-
-
-def uhat_ex(t, X, Y, T, beta):
-    """
-    Exact all-time target trajectory satisfying u_hat - u = -p_t - Delta p.
-    """
-    phi = np.cos(np.pi * X) * np.cos(np.pi * Y)
-    rhs = beta * 2 * np.pi**2 * (2 * np.pi**2 * (np.exp(t) - np.exp(T)) - np.exp(t))
-    return (np.exp(t) + rhs) * phi
 
 
 def plot_solution_pair(
@@ -130,9 +122,9 @@ def plot_solution_pair(
         plt.close(fig)
 
 
-def build_system_alltime(num_steps, dt, beta, nodes, M, K):
+def build_system(num_steps, dt, beta, nodes, M, K):
     """
-    Assemble the coupled block system for the backward-Euler all-time KKT solve.
+    Assemble the coupled block system for the backward-Euler KKT solve.
     """
     state_diag_blocks = []
     control_blocks = []
@@ -142,20 +134,20 @@ def build_system_alltime(num_steps, dt, beta, nodes, M, K):
 
     block11 = block_diag(control_blocks)
     block12 = block_diag(state_diag_blocks)
+    block21 = block_diag(state_diag_blocks)
+
     subdiag_blocks = [-M for _ in range(num_steps - 1)]
     subdiag_submatrix = block_diag(subdiag_blocks)
     z_top = csr_matrix((nodes, num_steps * nodes))
     z_side = csr_matrix(((num_steps - 1) * nodes, nodes))
-    state_subdiag = vstack([z_top, hstack([subdiag_submatrix, z_side])])
-    block12 += state_subdiag
+    subdiag = vstack([z_top, hstack([subdiag_submatrix, z_side])])
+    supdiag = vstack([hstack([z_side, subdiag_submatrix]), z_top])
+    block12 += subdiag
+    block21 += supdiag
 
-    adj_diag_blocks = [M + dt * K for _ in range(num_steps - 1)] + [identity(nodes, format="csr")]
-    block21 = block_diag(adj_diag_blocks)
-    adj_supdiag = vstack([hstack([z_side, subdiag_submatrix]), z_top])
-    block21 += adj_supdiag
-
-    tracking_blocks = [-dt * M for _ in range(num_steps - 1)] + [csr_matrix((nodes, nodes))]
-    block22 = block_diag(tracking_blocks)
+    z_top = csr_matrix(((num_steps - 1) * nodes, num_steps * nodes))
+    z_side = csr_matrix((nodes, (num_steps - 1) * nodes))
+    block22 = vstack([z_top, hstack([z_side, -(M + dt * K)])])
 
     return vstack([hstack([block11, block12]), hstack([block21, block22])]).tocsr()
 
@@ -164,7 +156,7 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
     """
     Solve the heat control problem with analytical solution and save diagnostics.
     """
-    dt = 2*deltax**2
+    dt = deltax**2
     num_steps = round(T / dt)
     intervals_line = round((a2 - a1) / deltax)
 
@@ -188,10 +180,12 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
     K = assemble_sparse_lil(df.dot(df.grad(u), df.grad(v)) * df.dx)
     M = assemble_sparse_lil(u * v * df.dx)
 
-    system_matrix = build_system_alltime(num_steps, dt, beta, nodes, M, K)
+    system_matrix = build_system(num_steps, dt, beta, nodes, M, K)
 
     u0 = uex(0, X, Y).reshape(nodes)
+    uhat = uex(T, X, Y).reshape(nodes)
     u0_dof = reorder_vector_to_dof(u0, 1, nodes, vertex_to_dof)
+    uhat_dof = reorder_vector_to_dof(uhat, 1, nodes, vertex_to_dof)
     u0_fun = df.Function(V)
     u0_fun.vector().set_local(u0_dof)
 
@@ -201,27 +195,34 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
         T=T,
         degree=4,
     )
+    g = df.Expression(
+        "beta * 2 * pow(pi, 2) * ((exp(tm) - exp(T)) * 2 * pow(pi, 2) - exp(tm))"
+        " * cos(pi * x[0]) * cos(pi * x[1])",
+        tm=0,
+        T=T,
+        beta=beta,
+        degree=4,
+    )
 
     rhs = np.zeros(2 * num_steps * nodes)
-    uhat = np.zeros(num_steps * nodes)
     for i in range(1, num_steps + 1):
         start = (i - 1) * nodes
         end = i * nodes
         shift = num_steps * nodes
-        t = i * dt
 
-        f.tm = t
+        f.tm = i * dt
+        g.tm = i * dt
         if i == 1:
             r1 = dt * f * v * df.dx + u0_fun * v * df.dx
         else:
             r1 = dt * f * v * df.dx
         rhs[start:end] = np.asarray(df.assemble(r1))
 
-        uhat_slice = uhat_ex(t, X, Y, T, beta).reshape(nodes)
-        uhat[start:end] = uhat_slice
-        if i < num_steps:
-            uhat_dof = reorder_vector_to_dof(uhat_slice, 1, nodes, vertex_to_dof)
-            rhs[shift + start : shift + end] = -dt * (M @ uhat_dof)
+        if i == num_steps:
+            rhs[shift + start : shift + end] = -(M + dt * K) * uhat_dof
+        else:
+            r2 = dt * g * v * df.dx
+            rhs[shift + start : shift + end] = -np.asarray(df.assemble(r2))
 
     sol = spsolve(system_matrix, rhs)
     p_sol = -sol[: num_steps * nodes]
@@ -242,12 +243,10 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
     u_ex_dof = reorder_vector_to_dof(u_ex, num_steps, nodes, vertex_to_dof)
     p_ex_dof = reorder_vector_to_dof(p_ex, num_steps, nodes, vertex_to_dof)
     c_ex_dof = reorder_vector_to_dof(c_ex, num_steps, nodes, vertex_to_dof)
-    uhat_dof = reorder_vector_to_dof(uhat, num_steps, nodes, vertex_to_dof)
 
     u_re = reorder_vector_from_dof(u_sol, num_steps, nodes, vertex_to_dof)
     p_re = reorder_vector_from_dof(p_sol, num_steps, nodes, vertex_to_dof)
     c_re = reorder_vector_from_dof(c_sol, num_steps, nodes, vertex_to_dof)
-    uhat_re = reorder_vector_from_dof(uhat_dof, num_steps, nodes, vertex_to_dof)
 
     abs_errs_u = []
     abs_errs_c = []
@@ -292,9 +291,9 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
     RE_c = E_c / c_ex_norm if c_ex_norm > 0 else np.nan
     RE_p = E_p / p_ex_norm if p_ex_norm > 0 else np.nan
 
-    state_misfit_q = np.concatenate([np.zeros(nodes), u_sol - uhat_dof])
+    u_misfit_T = u_sol[(num_steps - 1) * nodes : num_steps * nodes] - uhat_dof
     control_q = np.concatenate([np.zeros(nodes), c_sol])
-    cost_state = 0.5 * l2_norm_sq_q(state_misfit_q, num_steps, dt, M, "right")
+    cost_state = 0.5 * l2_norm_sq_omega(u_misfit_T, M)
     cost_control = beta / 2 * l2_norm_sq_q(control_q, num_steps, dt, M, "right")
     cost_functional = float(cost_state + cost_control)
 
@@ -303,7 +302,6 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
     u_ex_final_grid = u_ex[final_start:final_end].reshape((sqnodes, sqnodes))
     c_ex_final_grid = c_ex[final_start:final_end].reshape((sqnodes, sqnodes))
     p_ex_final_grid = p_ex[final_start:final_end].reshape((sqnodes, sqnodes))
-    uhat_final_grid = uhat_re[final_start:final_end].reshape((sqnodes, sqnodes))
     u_final_grid = u_re[final_start:final_end].reshape((sqnodes, sqnodes))
     c_final_grid = c_re[final_start:final_end].reshape((sqnodes, sqnodes))
     p_final_grid = p_re[final_start:final_end].reshape((sqnodes, sqnodes))
@@ -316,15 +314,6 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
         r"Computed state $u(T)$",
         extent,
         run_out_dir / "state_final_comparison.pdf",
-        show_plots=show_plots,
-    )
-    plot_solution_pair(
-        uhat_final_grid,
-        u_final_grid,
-        r"Target state $\hat{u}(T)$",
-        r"Computed state $u(T)$",
-        extent,
-        run_out_dir / "target_state_final_comparison.pdf",
         show_plots=show_plots,
     )
     plot_solution_pair(
@@ -409,7 +398,7 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
             "p": "left rectangle with zero terminal error slice",
         },
         "cost_norm_rules": {
-            "state_misfit": "right rectangle with zero initial misfit slice",
+            "state_misfit": "L2(Omega) at final time",
             "control": "right rectangle with zero initial control slice",
         },
         "finaltime_abs_err_u": float(abs_errs_u[-1]),
@@ -429,9 +418,8 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
     np.save(run_out_dir / "u_ex.npy", u_ex)
     np.save(run_out_dir / "c_ex.npy", c_ex)
     np.save(run_out_dir / "p_ex.npy", p_ex)
-    np.save(run_out_dir / "uhat.npy", uhat)
-    np.save(run_out_dir / "uhat_re.npy", uhat_re)
     np.save(run_out_dir / "u0.npy", u0)
+    np.save(run_out_dir / "uhat.npy", uhat)
     np.save(run_out_dir / "X.npy", X)
     np.save(run_out_dir / "Y.npy", Y)
     np.save(run_out_dir / "time_points.npy", time_points)
@@ -448,7 +436,7 @@ def solve_heat_test(deltax, beta, T, a1, a2, out_dir, show_plots=False):
     with open(run_out_dir / "summary.json", "w") as f_out:
         json.dump(summary, f_out, indent=2)
 
-    print("\nHeat exact solution problem, all-time optimization")
+    print("\nHeat exact solution problem, final-time optimization")
     print("Saved outputs to {}".format(run_out_dir))
     print("dx={}, dt={}, T={}, nodes={}, num_steps={}".format(deltax, dt, T, nodes, num_steps))
     print("\nRelative L2(Q) errors, mixed rectangle rules")

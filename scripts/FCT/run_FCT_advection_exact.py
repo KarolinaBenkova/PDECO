@@ -27,24 +27,24 @@ from shared.norms import l2_norm_sq_omega, l2_norm_sq_q
 ### Formed for all-time optimization
 ### Exact solution for testing provided
 # ----------------------------------------------------------------------------
-# min_{u,c} 1/2*||u-\hat{u}||^2 + beta/2*||c||^2  (norms in L^2)
+# min_c 1/2*||u-û||^2 + β/2*||c||^2  (norms in L^2(Q))
 # subject to:
-#  u_t - d_u*grad^2(u) + w ⋅ grad(u)) = c + g       in Ωx[0,T]
-#                               du/dn = 0           on ∂Ωx[0,T]
-#                                u(0) = u0(x)       in Ω
+#  u_t - d_u ∇^2 u + w ⋅ ∇u = c + g   in Ωx[0,T]
+#                     ∂u/∂n = 0       on ∂Ω × [0,T]
+#                      u(0) = u0(x)   in Ω
 
 # w = velocity/wind vector with the following properties:
-#                             div (w) = 0           in Ωx[0,T]
-#                               w ⋅ n = 0           on ∂Ωx[0,T]
+#                     ∇ ⋅ w = 0           in Ωx[0,T]
+#                     w ⋅ n = 0           on ∂Ωx[0,T]
 
 # Optimality conditions:
-#  u_t - d_u*grad^2(u) + w ⋅ grad(u)) = c + g                in Ωx[0,T]
-#    -p_t - d_u*grad^2 p - w ⋅ grad(p)= \hat{u} - u          in Ωx[0,T]
-#                       dp/dn = du/dn = 0                    on ∂Ωx[0,T]
-#                                u(0) = u0(x)                in Ω
-#                                p(T) = 0                    in Ω
-# Gradient equation:                c = 1\beta * p
-#                                   c = P_[ca,cb] (1/beta*p) in Ωx[0,T]
+#  u_t - d_u ∇^2 u + w ⋅ ∇u = c + g        in Ωx[0,T]
+# -p_t - d_u ∇^2 p - w ⋅ ∇p = û - u        in Ωx[0,T]
+#                     ∂p/∂n = ∂u/∂n = 0    on ∂Ωx[0,T]
+#                      u(0) = u0(x)        in Ω
+#                      p(T) = 0            in Ω
+# Gradient equation:     
+#                         c = P_[ca,cb] (1/β*p) in Ωx[0,T]
 # ---------------------------------------------------------------------------
 
 # Set the working directory to be ../PDECO/scripts/ (cd here first)
@@ -273,7 +273,7 @@ def solve_state_increment(direction):
     return increment
 
 _,_,wind = velocity(X,Y,a1,a2)
-speed = np.sqrt(X * 0 + 0)  # shape-compatible placeholder overwritten below
+# speed = np.sqrt(X * 0 + 0)  # shape-compatible placeholder overwritten below
 wx, wy, _ = velocity(X, Y, a1, a2)
 speed = np.sqrt(wx**2 + wy**2)
 peclet_number = float(np.max(speed) * deltax / (2 * d_u))

@@ -13,16 +13,16 @@ from shared.norms import l2_norm_sq_omega
 from poisson.data import generate_target
 # ---------------------------------------------------------------------------
 ### PDE-constrained optimization problem for the Poisson equation (Dirichlet BC)
-# min_{u,c} 1/2*||u-\hat{u}||^2 + beta/2*||c||^2  (norms in L^2(Ω))
+# min_c 1/2*||u-û||^2 + β/2*||c||^2  (norms in L^2(Ω))
 # subject to:
-#      - grad^2 u = c        in Ω
-#               u = g        on ∂Ω 
+#      - ∇^2 u = c        in Ω
+#            u = g        on ∂Ω 
 
 # Optimality condition:
-#      - grad^2 u = c        in Ω
-#               u = g        on ∂Ω 
-#  - grad^2 p + u = \hat{u}  in Ω
-#               p = 0        on ∂Ω  
+#      - ∇^2 u = c        in Ω
+#            u = g        on ∂Ω 
+#  - ∇^2 p + u = û        in Ω
+#            p = 0        on ∂Ω  
 # ---------------------------------------------------------------------------
 
 # Set the working directory to be ../PDECO/scripts/ (cd here first)
