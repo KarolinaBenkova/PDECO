@@ -18,7 +18,7 @@ from shared.norms import l2_norm_sq_q
 
 
 # ------------------------------ User Input ----------------------------------
-run_folder = "NL_FCT_FT_T1p0_Tdata1p0_b1e-07_c-1p5_to1p5_tol0p001"
+run_folder = "NL_FCT_FT_T1p0_Tdata1p0_b1e-05_c-1p5_to1p5_tol0p001"
 step_freq = 100
 output_subdir = "thesis_plots"
 

@@ -1,7 +1,7 @@
 import dolfin as df
 import numpy as np
 
-def relative_eror(new,old):
+def relative_error(new,old):
     """
     Calculates the relative error between two vectors.
 
@@ -17,7 +17,10 @@ def relative_eror(new,old):
     float : 
         Relative error defined as ||new - old|| / ||old||.
     """
-    return np.linalg.norm(new - old)/np.linalg.norm(old)
+    old_norm = np.linalg.norm(old)
+    if old_norm == 0:
+        return np.linalg.norm(new - old)
+    return np.linalg.norm(new - old) / old_norm
 
 def l2_norm_sq_q(phi, num_steps, dt, M, time_rule):
     """

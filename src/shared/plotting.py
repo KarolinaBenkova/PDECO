@@ -137,7 +137,8 @@ import matplotlib.pyplot as plt
 #     return None
 
 def plot_progress(cost_fun_vals, cost_fidel_vals, cost_c_vals, it, out_folder, 
-                  cost_fidel_vals2=None, v1_name="u", v2_name="v"):
+                  cost_fidel_vals2=None, v1_name="u", v2_name="v",
+                  data_fidelity_title="Data fidelity norms in L2(Omega)^2"):
 
     """
     Produces plots to track progress of an optimization algorithm:
@@ -163,6 +164,8 @@ def plot_progress(cost_fun_vals, cost_fidel_vals, cost_c_vals, it, out_folder,
         Label for the first data fidelity term.
     v2_name : str, default "v" [optional]
         Label for the second data fidelity term.
+    data_fidelity_title : str, default "Data fidelity norms in L2(Omega)^2"
+        Title for the data fidelity subplot.
 
     Returns:
     --------
@@ -182,7 +185,7 @@ def plot_progress(cost_fun_vals, cost_fidel_vals, cost_c_vals, it, out_folder,
         im2_v = plt.plot(np.arange(1, it + 2), cost_fidel_vals2, label=v2_name)
         if v2_name is not None:
             plt.legend()
-    plt.title("Data fidelity norms in L2(Omega)^2")
+    plt.title(data_fidelity_title)
     
     ax2 = fig2.add_subplot(1, 3, 3)
     im3 = plt.plot(np.arange(1, it + 2), cost_c_vals)
