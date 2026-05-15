@@ -332,7 +332,7 @@ while stop_crit >= tol and it < max_iter_GD:
     dk[:nodes] = 0.0
 
     print("Starting Armijo line search...")
-    uk, vk, ck, iters = armijo_line_search_ref(
+    uk, vk, ck, iters, armijo_accepted = armijo_line_search_ref(
         uk,
         ck,
         dk,
@@ -354,7 +354,12 @@ while stop_crit >= tol and it < max_iter_GD:
         max_iter=max_iter_armijo,
         gam=armijo_gamma,
         s0=armijo_s0,
+        return_accepted=True,
     )
+
+    if not armijo_accepted:
+        print("Armijo line search failed to find an acceptable step. Exiting...")
+        break
 
     pk, qk = solve_adjoint_chtxs_system(
         uk,
@@ -376,10 +381,6 @@ while stop_crit >= tol and it < max_iter_GD:
         vertex_to_dof=vertex_to_dof,
         rescaling=rescaling,
     )
-
-    if iters == max_iter_armijo:
-        print("Armijo line search failed to find an acceptable step. Exiting...")
-        break
 
     cost_fun_new = cost_functional(
         uk, uhat, ck, num_steps, dt, M, beta, optim, var2=vk, var2_target=vhat

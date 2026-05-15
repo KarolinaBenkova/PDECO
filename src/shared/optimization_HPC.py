@@ -29,6 +29,7 @@ def armijo_line_search_ref(
     w2=None,
     M=None,
     return_details=False,
+    return_accepted=False,
 ):
     """
     HPC-friendly copy of the projected Armijo line search helper.
@@ -68,6 +69,12 @@ def armijo_line_search_ref(
     s = s0
     control_dif_L2 = 1
     armijo = float("inf")
+    accepted = False
+    costfun_trial = costfun_init
+    s_last = s
+    var1_trial = var1_base
+    var2_trial = var2_base
+    c_trial = c.copy()
 
     for k in range(max_iter):
         print("k={}".format(k))
@@ -112,15 +119,21 @@ def armijo_line_search_ref(
                     k + 1
                 )
             )
+            accepted = True
             break
         s /= 2
 
-    if armijo > -gam / s_last * control_dif_L2:
+    if not accepted:
         print(
             "Stopped: Maximum number of iterations reached ({}) .".format(
                 max_iter
             )
         )
+        var1_trial = var1_base
+        var2_trial = var2_base
+        c_trial = c
+        costfun_trial = costfun_init
+        s_last = 0.0
 
     if var2 is not None:
         result = (var1_trial, var2_trial, c_trial, k + 1)
@@ -129,5 +142,7 @@ def armijo_line_search_ref(
 
     if return_details:
         result += (costfun_trial, s_last)
+    if return_accepted:
+        result += (accepted,)
 
     return result
