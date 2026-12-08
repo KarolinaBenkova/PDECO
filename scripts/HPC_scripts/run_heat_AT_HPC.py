@@ -92,7 +92,7 @@ a2 = args.a2
 deltax = args.dx
 beta = args.beta
 T = args.T
-dt = deltax**2
+dt = 2 * deltax**2
 num_steps = round(T / dt)
 intervals_line = round((a2 - a1) / deltax)
 

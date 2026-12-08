@@ -123,12 +123,12 @@ u_target, v_target = solve_chtxs_system(
     rescaling=rescaling,
 )
 
-# u_target.tofile(str(target_file_u), sep=",")
-# v_target.tofile(str(target_file_v), sep=",")
-# u_target[num_steps * nodes :].tofile(str(target_file_u_T), sep=",")
-# v_target[num_steps * nodes :].tofile(str(target_file_v_T), sep=",")
+u_target.tofile(str(target_file_u), sep=",")
+v_target.tofile(str(target_file_v), sep=",")
+u_target[num_steps * nodes :].tofile(str(target_file_u_T), sep=",")
+v_target[num_steps * nodes :].tofile(str(target_file_v_T), sep=",")
 
-# print(f"Saved full u trajectory to {target_file_u}")
-# print(f"Saved full v trajectory to {target_file_v}")
-# print(f"Saved final u snapshot to {target_file_u_T}")
-# print(f"Saved final v snapshot to {target_file_v_T}")
+print(f"Saved full u trajectory to {target_file_u}")
+print(f"Saved full v trajectory to {target_file_v}")
+print(f"Saved final u snapshot to {target_file_u_T}")
+print(f"Saved final v snapshot to {target_file_v_T}")
